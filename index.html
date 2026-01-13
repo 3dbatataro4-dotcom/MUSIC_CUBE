@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, orientation=landscape">
+    <title>Beat Beat V92 - Audio Final Fix</title>
+    <style>
+        /* --- 1. 核心基礎 --- */
+        * { box-sizing: border-box; touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', Roboto, sans-serif; }
+        body { margin: 0; background: #111; overflow: hidden; width: 100vw; height: 100dvh; color: white; font-size: 14px; }
+
+        /* --- 2. 背景與通用 --- */
+        #bg-layer { 
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; 
+            background: linear-gradient(135deg, #1a1a1a, #000); 
+            z-index: 0; transition: background-image 0.5s; 
+            background-size: cover; background-position: center; filter: brightness(0.6); 
+        }
+        #bg-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(180deg, rgba(0,0,0,0.3) 0%, rgba(0,0,0,0.9) 100%); z-index: 1; pointer-events: none; }
+        .page { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: none; z-index: 10; flex-direction: column; }
+        .page.active { display: flex; }
+        
+        .glass-card { background: rgba(20, 20, 20, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); }
+        .btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #ddd; padding: 8px 16px; font-size: 13px; font-weight: 500; border-radius: 6px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; letter-spacing: 1px; }
+        .btn:active { transform: scale(0.95); background: rgba(255,255,255,0.2); border-color: #fff; }
+
+        /* V92: 啟動遮罩 (Start Overlay) */
+        #init-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            cursor: pointer;
+        }
+        #init-overlay h1 { font-size: 24px; letter-spacing: 5px; color: #fff; animation: pulseText 1.5s infinite; }
+        #init-overlay p { color: #888; margin-top: 10px; font-size: 12px; }
+        @keyframes pulseText { 0%{opacity:0.5;} 50%{opacity:1;} 100%{opacity:0.5;} }
+
+        /* V92: Debug 狀態列 (左上角小字) */
+        #debug-status {
+            position: fixed; top: 5px; left: 5px; font-size: 10px; color: rgba(255,255,255,0.5); z-index: 10000; pointer-events: none;
+        }
+
+        /* --- A. 選歌介面 --- */
+        #song-select-page { width: 100%; height: 100%; position: relative; }
+        .settings-icon-btn { position: absolute; top: 15px; right: 15px; z-index: 25; width: 40px; height: 40px; border-radius: 50%; font-size: 20px; padding: 0; background: rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.3); display: flex; justify-content: center; align-items: center; }
+        
+        .song-core { 
+            display: flex; width: 100%; height: 100%; 
+            align-items: center; justify-content: center; 
+            padding: 0 40px; gap: 40px; z-index: 5; 
+            padding-top: 40px; /* 避開上方按鈕 */
+            transform: scale(0.85); /* 預設縮小 */
+        }
+
+        .info-panel { flex: 1; display: flex; flex-direction: column; align-items: flex-end; text-align: right; justify-content: center; }
+        .cover-img { width: 100%; max-width: 380px; aspect-ratio: 16/9; background-color: #333; background-size: cover; background-position: center; border-radius: 12px; box-shadow: 0 10px 40px rgba(0,0,0,0.8); border: 2px solid rgba(255,255,255,0.2); margin-bottom: 10px; transition: 0.3s; }
+        .song-title { font-size: 32px; font-weight: 900; font-style: italic; text-shadow: 0 2px 10px #000; color: #fff; line-height: 1.1; margin:0; }
+        .song-artist { font-size: 14px; color: #ccc; margin-top: 5px; font-weight: 300; }
+        
+        .control-panel { width: 280px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+        .diff-container { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+        .diff-btn { display: flex; align-items: center; justify-content: space-between; padding: 10px 15px; background: rgba(0,0,0,0.4); border: 1px solid #555; color: #888; font-weight: bold; border-radius: 8px; transition: 0.2s; cursor: pointer; }
+        .diff-left { display: flex; align-items: center; gap: 10px; }
+        .diff-tag { padding: 2px 8px; border-radius: 4px; font-size: 11px; background: #333; color: #aaa; min-width: 45px; text-align: center; }
+        .diff-name { font-size: 14px; }
+        .diff-right { font-family: monospace; font-size: 13px; color: #666; letter-spacing: 0.5px; }
+        .diff-btn.active { background: #fff; border-color: #fff; box-shadow: 0 0 20px rgba(255,255,255,0.3); transform: scale(1.03); }
+        .diff-btn.active .diff-left { color: #000; }
+        .diff-btn.active .diff-tag { background: #000; color: #fff; }
+        .diff-btn.active .diff-right { color: #d00000; font-weight: 900; }
+        .diff-btn.active .diff-right::before { content: "BEST "; font-size: 10px; color: #555; vertical-align: middle; }
+        .start-btn { width: 100%; padding: 12px; background: linear-gradient(90deg, #ff8c00, #ff0055); border: none; border-radius: 8px; color: white; font-size: 20px; font-weight: 900; box-shadow: 0 5px 20px rgba(255,0,80,0.5); cursor: pointer; letter-spacing: 2px; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%{transform:scale(1);} 50%{transform:scale(1.02);} 100%{transform:scale(1);} }
+        
+        .track-toggle-btn { position: absolute; bottom: 30px; left: 30px; z-index: 25; background: rgba(0,0,0,0.8); border: 1px solid #555; border-radius: 50px; padding: 10px 20px; font-size: 13px; font-weight: bold; color: #fff; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 5px 15px rgba(0,0,0,0.5); transition: transform 0.3s, opacity 0.3s; }
+        .track-toggle-btn.hidden { transform: translateY(150px); opacity: 0; pointer-events: none; }
+        
+        .track-drawer { position: absolute; bottom: -130px; left: 0; width: 100%; height: 120px; background: rgba(15,15,15,0.95); border-top: 1px solid #333; display: flex; align-items: center; padding: 0 30px; gap: 20px; overflow-x: auto; z-index: 20; transition: bottom 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .track-drawer.open { bottom: 0; }
+        .track-card { width: 70px; height: 70px; border-radius: 8px; flex-shrink: 0; background-color: #333; border: 2px solid #444; opacity: 0.5; transition: 0.2s; cursor: pointer; overflow: hidden; }
+        .track-card.active { opacity: 1; border-color: #fc0; width: 74px; height: 74px; box-shadow: 0 0 15px #fc0; }
+        .track-img-inner { width: 100%; height: 100%; background-size: cover; background-position: center; }
+        .drawer-overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 15; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+        .drawer-overlay.active { opacity: 1; pointer-events: auto; }
+
+        @media (max-height: 500px) {
+            .song-core { transform: scale(0.8); transform-origin: center; width: 100%; padding-top: 20px; } 
+            .settings-icon-btn { top: 10px; right: 10px; transform: scale(0.8); }
+            .track-toggle-btn { bottom: 20px; left: 20px; transform: scale(0.8); transform-origin: bottom left; }
+        }
+
+        /* --- B. 自訂介面 --- */
+        #settings-page { background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; }
+        #settings-page.active { display: flex; }
+        .settings-container { display: flex; gap: 20px; width: 90%; max-width: 900px; height: 85%; z-index: 5; }
+        .settings-options-card { flex: 1.2; display: flex; flex-direction: column; overflow: hidden; }
+        .set-header { padding: 15px 20px; font-size: 14px; font-weight: bold; color: #fff; letter-spacing: 2px; border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.02); }
+        .set-scroll-area { flex: 1; overflow-y: auto; padding: 15px 20px; display: flex; flex-direction: column; gap: 15px; }
+        .set-footer { padding: 10px 20px; border-top: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.2); }
+        .opt-group { margin-bottom: 5px; }
+        .opt-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
+        .opt-label { font-size: 12px; color: #ddd; font-weight: 500; }
+        .opt-value { font-size: 12px; color: #fc0; font-weight: bold; font-family: monospace; }
+        .skin-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .skin-btn { padding: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); text-align: center; border-radius: 6px; font-size: 11px; color: #aaa; cursor: pointer; transition: 0.2s; }
+        .skin-btn:hover { background: rgba(255,255,255,0.1); }
+        .skin-btn.active { background: rgba(255,200,0,0.15); color: #fc0; border-color: #fc0; font-weight: bold; }
+        input[type=range] { width: 100%; height: 6px; background: rgba(255,255,255,0.1); outline: none; -webkit-appearance: none; border-radius: 3px; margin: 8px 0; }
+        input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fc0; cursor: pointer; box-shadow: 0 0 10px rgba(255,200,0,0.5); border: 2px solid #fff; }
+        .settings-preview-card { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; background: rgba(0,0,0,0.4); }
+        .preview-label { position: absolute; top: 15px; left: 20px; color: #666; font-weight: bold; font-size: 12px; letter-spacing: 1px; }
+        .preview-container { display: flex; gap: 30px; align-items: center; justify-content: center; width: 100%; height: 100%; }
+        .preview-container .note { transform: none !important; top: auto !important; left: auto !important; margin: 0; }
+
+        /* --- C. 遊戲本體視覺 --- */
+        #game-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; z-index: 50; }
+        #screen-flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: radial-gradient(circle at center, rgba(255,255,255,0) 50%, rgba(255,220,100,0.15) 100%); opacity: 0; pointer-events: none; z-index: 4; transition: opacity 0.1s ease-out; }
+        #screen-flash.active { opacity: 1; transition: none; }
+        #combo-container { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; z-index: 2; text-align: center; opacity: 0.12; transition: opacity 0.3s; }
+        #combo-num { font-size: 150px; font-weight: 900; color: #fff; line-height: 1; font-family: 'Segoe UI', Impact, sans-serif; transition: transform 0.1s; }
+        #combo-label { font-size: 30px; letter-spacing: 10px; font-weight: 300; color: #aaa; }
+        #combo-num.pulse { transform: scale(1.15); color: #ffeebb; }
+        #note-layer { z-index: 10; position: absolute; width: 100%; height: 100%; pointer-events: none; }
+        .note { position: absolute; transform: translate(-50%, -50%); display: flex; justify-content: center; align-items: center; pointer-events: none; }
+        .note-inner { position: relative; width: 100%; height: 100%; border-radius: 6px; overflow: hidden; }
+        .note-tap { width: 80px; height: 80px; }
+        .tap-box { width: 100%; height: 100%; border-radius: 12px; display: flex; align-items: center; justify-content: center; box-shadow: 0 5px 15px rgba(0,0,0,0.6); }
+        .tap-text { font-size: 14px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+        .note-swipe { width: 180px; height: 80px; }
+        .swipe-track { position: absolute; top: 15%; left: 0; width: 100%; height: 70%; background: rgba(0,0,0,0.6); border: 2px solid #666; border-radius: 8px; overflow: hidden; }
+        .swipe-thumb { position: absolute; top: 0; left: 0; width: 80px; height: 100%; border-radius: 8px; display: flex; align-items: center; justify-content: center; z-index: 2; border: 2px solid #fff; }
+        .swipe-text { font-size: 14px; font-weight: 900; color: #0ff; text-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+        .scan-line { position: absolute; background: #fff; box-shadow: 0 0 5px #fff, 0 0 15px #ffd700; z-index: 10; border-radius: 2px; }
+        .note-tap .scan-line { top: -8px; left: 0; width: 100%; height: 4px; }
+        .note-swipe .scan-line { top: 0; left: -8px; width: 4px; height: 100%; }
+        
+        .skin-metal .tap-box { background: linear-gradient(135deg, #555, #222); border: 2px solid #aaa; }
+        .skin-metal .swipe-thumb { background: linear-gradient(180deg, #444, #111); border: 2px solid #ddd; }
+        .skin-neon .tap-box { background: #111; border: 2px solid #fc0; box-shadow: 0 0 10px #fc0; }
+        .skin-neon .swipe-thumb { background: #111; border: 2px solid #0ff; }
+        
+        .skin-glass .tap-box { 
+            background: rgba(255, 255, 255, 0.02);
+            box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.8), inset 0 0 5px rgba(255, 255, 255, 0.3), inset 3px 3px 8px rgba(255, 255, 255, 0.2), inset -3px -3px 8px rgba(0, 0, 0, 0.3), 0 8px 25px rgba(0, 0, 0, 0.4);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            backdrop-filter: blur(1px);
+            background-image: linear-gradient(125deg, rgba(255,255,255,0.4) 0%, transparent 40%, transparent 60%, rgba(255,255,255,0.1) 100%);
+        }
+        .skin-glass .swipe-thumb { 
+            background: rgba(255, 255, 255, 0.05); 
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,0.7), inset 0 0 15px rgba(255,255,255,0.2), 0 5px 15px rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.8);
+            backdrop-filter: blur(1px);
+        }
+        
+        #fx-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 60; }
+        .judge-pop { position: absolute; font-size: 26px; font-weight: 800; transform: translate(-50%, -50%); animation: refinedPop 0.5s ease-out forwards; font-style: italic; z-index: 100; text-shadow: 0 0 5px currentColor, 0 2px 5px rgba(0,0,0,0.5); }
+        @keyframes refinedPop { 0% { opacity: 0; transform: translate(-50%, -40%) scale(0.9); } 30% { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
+        .hit-particle { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: white; pointer-events: none; animation: particleFly 0.4s ease-out forwards; }
+        @keyframes particleFly { to { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; } }
+
+        .glass-shard { position: absolute; width: 0; height: 0; background: linear-gradient(45deg, rgba(255,255,255,0.9), rgba(200,230,255,0.4)); border: 0.5px solid rgba(255, 255, 255, 1); box-shadow: 0 0 5px rgba(255, 255, 255, 0.6); pointer-events: none; animation: shardExplode 0.35s cubic-bezier(0.05, 0.7, 0.9, 0.1) forwards; }
+        @keyframes shardExplode { 0% { transform: translate(0,0) rotate(0deg) scale(1); opacity: 1; } 100% { transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.4); opacity: 0; } }
+        .hit-ripple { position: absolute; width: 80px; height: 80px; border-radius: 50%; border: 4px solid white; transform: translate(-50%, -50%) scale(0.5); opacity: 1; animation: rippleAnim 0.3s ease-out forwards; pointer-events: none; }
+        @keyframes rippleAnim { to { transform: translate(-50%, -50%) scale(1.5); opacity: 0; border-width: 0; } }
+        
+        #hud { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 70; }
+        .hud-widget { position: absolute; top: 10px; right: 20px; display: flex; flex-direction: column; align-items: flex-end; text-shadow: 0 2px 5px rgba(0,0,0,0.8); }
+        .hud-label { font-size: 10px; color: #aaa; letter-spacing: 2px; font-weight: 700; margin-bottom: 0px; }
+        #score-disp { font-size: 20px; font-family: 'Courier New', monospace; font-weight: 700; color: #fff; }
+        
+        #pause-btn { position: fixed; top: 20px; left: 20px; width: 40px; height: 40px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid #fff; color: white; display: none; justify-content: center; align-items: center; z-index: 99; cursor: pointer; transition: 0.2s; }
+        #pause-btn:active { transform: scale(0.9); background: rgba(255,255,255,0.4); }
+
+        #pause-menu { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); backdrop-filter: blur(10px); z-index: 3000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+        #pause-menu h2 { font-size: 40px; letter-spacing: 5px; color: #fff; margin: 0; margin-bottom: 20px; }
+        .pause-btn-opt { width: 250px; padding: 15px; text-align: center; font-size: 18px; font-weight: bold; color: #fff; border: 1px solid rgba(255,255,255,0.3); border-radius: 50px; background: rgba(255,255,255,0.05); cursor: pointer; transition: 0.2s; flex-grow: 0; }
+        .pause-btn-opt:hover { background: #fff; color: #000; box-shadow: 0 0 20px rgba(255,255,255,0.5); }
+        
+        #result-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 3000; display: none; }
+        .res-bg-full { position: absolute; top:0; left:0; width:100%; height:100%; background-size: cover; background-position: center; opacity: 0.5; filter: blur(5px); transition: opacity 0.5s; background-color: #222; }
+        .res-overlay-gradient { position: absolute; top:0; left:0; width:100%; height:100%; background: linear-gradient(90deg, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.2) 40%, rgba(0,0,0,0.2) 60%, rgba(0,0,0,0.9) 100%); }
+        .res-content-layer { position: absolute; top:0; left:0; width:100%; height:100%; display: flex; justify-content: space-between; align-items: center; padding: 40px 60px; }
+        .res-left-col { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; text-shadow: 0 0 20px rgba(0,0,0,0.8); }
+        .res-song-title { font-size: 24px; color: #fff; font-weight: bold; margin-bottom: 10px; }
+        .res-grade-huge { font-size: 160px; font-weight: 900; line-height: 0.8; background: linear-gradient(180deg, #fff, #fc0); -webkit-background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 5px 20px rgba(255,200,0,0.5)); }
+        .res-grade-label { font-size: 14px; letter-spacing: 5px; color: #aaa; margin-left: 5px; }
+        .res-right-col { display: flex; flex-direction: column; align-items: flex-end; gap: 20px; text-shadow: 0 2px 10px rgba(0,0,0,0.8); padding-right: 180px; }
+        .res-score-huge { font-size: 50px; font-family: monospace; font-weight: 900; color: #fff; letter-spacing: 2px; }
+        .res-detail-grid { display: flex; flex-direction: column; gap: 8px; text-align: right; }
+        .res-detail-row { font-size: 16px; color: #ccc; font-weight: 600; }
+        .res-detail-row span { color: #fff; font-weight: bold; margin-left: 15px; font-size: 20px; display: inline-block; min-width: 40px; }
+        .res-btn-fixed { position: fixed; bottom: 30px; right: 40px; padding: 12px 30px; background: #fff; color: #000; border: none; font-size: 16px; font-weight: 900; border-radius: 50px; cursor: pointer; box-shadow: 0 0 20px rgba(255,255,255,0.4); transition: 0.2s; z-index: 3001; }
+        .res-btn-fixed:hover { transform: scale(1.05); }
+        .confetti { position: absolute; width: 10px; height: 20px; animation: fall 2s linear forwards; z-index: 300; }
+        @keyframes fall { to { transform: translateY(100vh) rotate(720deg); opacity: 0; } }
+        #rotate-tip { display: none; position: fixed; top:0; left:0; width:100%; height:100%; background:#000; z-index:10000; justify-content:center; align-items:center; color:#0ff; font-size:20px; }
+        @media screen and (orientation: portrait) { #rotate-tip { display: flex; } }
+    </style>
+</head>
+<body>
+    <div id="rotate-tip">請橫向遊玩</div>
+    
+    <div id="debug-status">Loading...</div>
+
+    <div id="init-overlay" onclick="initGameAndAudio()">
+        <h1>TAP TO START</h1>
+        <p>點擊畫面以載入音樂與資源</p>
+    </div>
+
+    <div id="bg-layer"></div>
+    <div id="bg-overlay"></div>
+
+    <div id="song-select-page" class="page active">
+        <button class="settings-icon-btn" onclick="playUiSound(); openSettings()">⚙</button>
+        <div class="song-core">
+            <div class="info-panel">
+                <div class="cover-img" id="main-cover"></div>
+                <div class="song-title" id="main-title">Song</div>
+                <div class="song-artist" id="main-artist">Artist</div>
+            </div>
+            <div class="control-panel">
+                <div class="diff-container" id="diff-list"></div>
+                <button class="start-btn" onclick="playUiSound(); startGame()">START</button>
+            </div>
+        </div>
+        <div class="track-toggle-btn" id="toggle-btn" onclick="playUiSound(); toggleDrawer()"><span>🎵 SONGS</span></div>
+        <div class="drawer-overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>
+        <div class="track-drawer" id="track-drawer"></div>
+    </div>
+
+    <div id="settings-page" class="page">
+        <div class="settings-container">
+            <div class="glass-card settings-options-card">
+                <div class="set-header">CUSTOMIZE</div>
+                <div class="set-scroll-area">
+                    <div class="opt-group">
+                        <div class="opt-header"><span class="opt-label">SKIN STYLE</span></div>
+                        <div class="skin-grid">
+                            <div class="skin-btn active" onclick="playUiSound(); setSkin('metal', this)">METAL</div>
+                            <div class="skin-btn" onclick="playUiSound(); setSkin('neon', this)">NEON</div>
+                            <div class="skin-btn" onclick="playUiSound(); setSkin('glass', this)">GLASS</div>
+                        </div>
+                    </div>
+                    <div class="opt-group" style="margin-top:10px">
+                        <div class="opt-header"><span class="opt-label">NOTE SPEED</span><span class="opt-value" id="val-speed">1.5</span></div>
+                        <input type="range" min="1.0" max="5.0" step="0.1" value="1.5" oninput="setSpeed(this.value)">
+                    </div>
+                    <div class="opt-group">
+                        <div class="opt-header"><span class="opt-label">AUDIO OFFSET</span><span class="opt-value" id="val-offset">0ms</span></div>
+                        <input type="range" min="-200" max="200" step="5" value="0" oninput="setOffset(this.value)">
+                    </div>
+                </div>
+                <div class="set-footer">
+                    <button class="btn" style="width:100%; padding: 12px;" onclick="playUiSound(); switchPage('song-select-page')">← BACK</button>
+                </div>
+            </div>
+            <div class="glass-card settings-preview-card">
+                <div class="preview-label">PREVIEW</div>
+                <div class="preview-container skin-metal" id="preview-box">
+                    <div class="note note-tap" style="position:relative;"><div class="tap-box"><span class="tap-text">TOUCH</span></div><div class="scan-line" style="top:50%"></div></div>
+                    <div class="note note-swipe" style="position:relative;"><div class="swipe-track"><div class="swipe-thumb"><span class="swipe-text">MOVE</span></div></div><div class="scan-line" style="top:50%;left:0;width:4px;height:100%"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="game-layer" class="skin-metal">
+        <div id="screen-flash"></div>
+        <div id="combo-container">
+            <div id="combo-num">0</div>
+            <div id="combo-label">COMBO</div>
+        </div>
+        <div id="note-layer"></div>
+        <div id="fx-layer"></div>
+        <div id="hud">
+            <div class="hud-widget">
+                <div class="hud-label">SCORE</div>
+                <div id="score-disp">0000000</div>
+            </div>
+        </div>
+    </div>
+    <div id="pause-btn" onclick="playUiSound(); pauseGame()">||</div>
+    
+    <div id="pause-menu">
+        <h2>PAUSED</h2>
+        <div class="pause-btn-opt" onclick="playUiSound(); resumeGame()">RESUME</div>
+        <div class="pause-btn-opt" onclick="playUiSound(); quitGame()">QUIT</div>
+    </div>
+    
+    <div id="result-screen">
+        <div class="res-bg-full" id="res-bg-img"></div>
+        <div class="res-overlay-gradient"></div>
+        <div class="res-content-layer">
+            <div class="res-left-col">
+                <div class="res-song-title" id="res-title">Song Name</div>
+                <div class="res-grade-huge" id="res-grade">S</div>
+                <div class="res-grade-label">RANKING</div>
+            </div>
+            <div class="res-right-col">
+                <div class="res-score-huge" id="res-score">0000000</div>
+                <div class="res-detail-grid">
+                    <div class="res-detail-row">PERFECT <span id="res-perf" style="color:#fc0">0</span></div>
+                    <div class="res-detail-row">GOOD <span id="res-good" style="color:#0ff">0</span></div>
+                    <div class="res-detail-row">MISS <span id="res-miss" style="color:#f44">0</span></div>
+                    <div class="res-detail-row">COMBO <span id="res-maxcombo">0</span></div>
+                </div>
+            </div>
+        </div>
+        <button class="res-btn-fixed" onclick="playUiSound(); backToMenu()">BACK</button>
+    </div>
+    
+    <audio id="bgm" preload="auto"></audio>
+
+    <script>
+        // V92: 修正後的 PNG 直連網址
+        const SONGS = [
+            { 
+                id: 1, 
+                title: "First Beat", 
+                artist: "Track 1", 
+                bpm: 128, 
+                bg: "https://i.meee.com.tw/tfXZGaY.png", 
+                src: "https://files.catbox.moe/6mx5b3.mp3",
+                levels: { easy: 1, normal: 3, hard: 5 } 
+            },
+            { 
+                id: 2, 
+                title: "Second Wave", 
+                artist: "Track 2", 
+                bpm: 140, 
+                bg: "https://i.meee.com.tw/7pudstH.png", 
+                src: "https://files.catbox.moe/18v17h.mp3",
+                levels: { easy: 2, normal: 4, hard: 7 }
+            }
+        ];
+
+        const SETTINGS = { skin: 'metal', speed: 1.5, offset: 0 };
+        const STATE = { isPlaying: false, isPaused: false, score: 0, combo: 0, maxCombo: 0, maxScore: 0, currentRawScore: 0, stats: {}, song: SONGS[0], diff: 'normal' };
+        const audio = document.getElementById('bgm');
+        let audioCtx, chart=[], activeNotes=[], animationId;
+        let noiseBuffer = null;
+
+        const COLS = [20, 40, 60, 80]; 
+        const ROWS = [20, 50, 80]; 
+
+        window.onload = () => {
+            // 只顯示 Ready 狀態，等待使用者點擊 Overlay
+            document.getElementById('debug-status').innerText = "Ready. Tap screen.";
+        };
+
+        // V92: 關鍵啟動函數 - 解鎖所有音頻
+        function initGameAndAudio() {
+            document.getElementById('init-overlay').style.display = 'none';
+            document.getElementById('debug-status').style.display = 'none';
+            
+            initAudio(); // 初始化 AudioContext (SFX)
+            
+            // 預載第一首歌的背景與音樂
+            initTrackList();
+            updateDiffButtons();
+            selectSong(SONGS[0], document.querySelector('.track-card'));
+            
+            // 嘗試播放一個極短的無聲片段來解鎖 <audio>
+            audio.src = SONGS[0].src;
+            audio.volume = 0;
+            audio.play().then(() => {
+                audio.pause();
+                audio.currentTime = 0;
+                audio.volume = 1;
+            }).catch(e => console.log("Audio unlock failed (will retry on start):", e));
+        }
+
+        // --- Audio Engine ---
+        function initAudio() {
+            if(!audioCtx) {
+                audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+                // 產生白噪音緩衝區
+                const bufferSize = audioCtx.sampleRate;
+                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = buffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) {
+                    data[i] = Math.random() * 2 - 1;
+                }
+                noiseBuffer = buffer;
+            }
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        // 柔化玻璃音效 (AudioContext)
+        function playGlassSound(t) {
+            if (!noiseBuffer) return;
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = noiseBuffer;
+            const noiseFilter = audioCtx.createBiquadFilter();
+            noiseFilter.type = 'highpass';
+            noiseFilter.frequency.value = 2500; 
+            const noiseGain = audioCtx.createGain();
+            noiseGain.gain.setValueAtTime(0.25, t); 
+            noiseGain.gain.exponentialRampToValueAtTime(0.01, t + 0.03);
+            noise.connect(noiseFilter);
+            noiseFilter.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+            noise.start(t);
+            noise.stop(t + 0.03);
+
+            const freqs = [3500, 4200]; 
+            freqs.forEach((f) => {
+                const osc = audioCtx.createOscillator();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, t);
+                const oscGain = audioCtx.createGain();
+                oscGain.gain.setValueAtTime(0.06, t); 
+                oscGain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+                osc.connect(oscGain);
+                oscGain.connect(audioCtx.destination);
+                osc.start(t);
+                osc.stop(t + 0.06);
+            });
+        }
+
+        function playStandardSound(t) {
+            const o1 = audioCtx.createOscillator();
+            const g1 = audioCtx.createGain();
+            o1.type = 'triangle';
+            o1.connect(g1); g1.connect(audioCtx.destination);
+            o1.frequency.setValueAtTime(400, t);
+            o1.frequency.exponentialRampToValueAtTime(50, t + 0.1);
+            g1.gain.setValueAtTime(0.3, t);
+            g1.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+            o1.start(t); o1.stop(t + 0.1);
+
+            const o2 = audioCtx.createOscillator();
+            const g2 = audioCtx.createGain();
+            o2.type = 'sine';
+            o2.connect(g2); g2.connect(audioCtx.destination);
+            o2.frequency.setValueAtTime(2000, t);
+            o2.frequency.exponentialRampToValueAtTime(100, t + 0.05);
+            g2.gain.setValueAtTime(0.2, t);
+            g2.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+            o2.start(t); o2.stop(t + 0.05);
+        }
+
+        function playHitSound() {
+            if(!audioCtx) initAudio();
+            const t = audioCtx.currentTime;
+            if (SETTINGS.skin === 'glass') {
+                playGlassSound(t);
+            } else {
+                playStandardSound(t);
+            }
+        }
+
+        function playUiSound() {
+            if(!audioCtx) initAudio();
+            const o = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            o.connect(g); g.connect(audioCtx.destination);
+            o.frequency.setValueAtTime(1500, audioCtx.currentTime);
+            g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+            o.start(); o.stop(audioCtx.currentTime + 0.05);
+        }
+
+        function getHighScore(songId, diff) { return localStorage.getItem(`beat_score_${songId}_${diff}`) || 0; }
+        function saveHighScore(songId, diff, score) { if(score > getHighScore(songId, diff)) { localStorage.setItem(`beat_score_${songId}_${diff}`, score); updateDiffButtons(); } }
+
+        function updateDiffButtons() {
+            const container = document.getElementById('diff-list');
+            container.innerHTML = '';
+            const song = STATE.song;
+            const diffs = [
+                { id: 'easy', label: 'EASY', color: '#0f0' },
+                { id: 'normal', label: 'NORMAL', color: '#0ff' },
+                { id: 'hard', label: 'HARD', color: '#f05' }
+            ];
+            diffs.forEach(d => {
+                const lv = song.levels[d.id];
+                const score = getHighScore(song.id, d.id);
+                const isActive = STATE.diff === d.id ? 'active' : '';
+                const lvColor = lv <= 2 ? '#0f0' : (lv <= 5 ? '#0ff' : '#f05');
+                const btn = document.createElement('div');
+                btn.className = `diff-btn ${isActive}`;
+                btn.onclick = () => { playUiSound(); selectDiff(d.id, btn); };
+                btn.innerHTML = `<div class="diff-left"><span class="diff-tag" style="color:${lvColor}">LV.${lv}</span><span class="diff-name">${d.label}</span></div><div class="diff-right">${score > 0 ? score : '000000'}</div>`;
+                container.appendChild(btn);
+            });
+        }
+
+        function initTrackList() {
+            const drawer = document.getElementById('track-drawer');
+            SONGS.forEach(s => {
+                const card = document.createElement('div');
+                card.className = 'track-card';
+                card.onclick = () => { playUiSound(); selectSong(s, card); toggleDrawer(); };
+                card.innerHTML = `<div class="track-img-inner" style="background-image:url(${s.bg})"></div>`;
+                drawer.appendChild(card);
+            });
+        }
+
+        function toggleDrawer() {
+            const d = document.getElementById('track-drawer'), o = document.getElementById('drawer-overlay'), btn = document.getElementById('toggle-btn');
+            d.classList.toggle('open'); o.classList.toggle('active');
+            d.classList.contains('open') ? btn.classList.add('hidden') : btn.classList.remove('hidden');
+        }
+
+        function selectSong(song, el) {
+            document.querySelectorAll('.track-card').forEach(t=>t.classList.remove('active'));
+            if(el) el.classList.add('active');
+            STATE.song = song;
+            
+            const bgLayer = document.getElementById('bg-layer');
+            const img = new Image();
+            img.onload = () => { bgLayer.style.backgroundImage = `url(${song.bg})`; };
+            img.onerror = () => { bgLayer.style.backgroundImage = 'none'; }; 
+            img.src = song.bg;
+
+            document.getElementById('main-cover').style.backgroundImage = `url(${song.bg})`;
+            document.getElementById('main-title').innerText = song.title;
+            document.getElementById('main-artist').innerText = song.artist;
+            updateDiffButtons();
+        }
+
+        function selectDiff(d, el) {
+            STATE.diff = d;
+            updateDiffButtons();
+        }
+
+        function switchPage(id) {
+            document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+            if(id) document.getElementById(id).classList.add('active');
+            if(id==='song-select-page') {
+                document.getElementById('game-layer').style.display='none';
+                document.getElementById('pause-btn').style.display='none';
+                document.getElementById('result-screen').style.display='none';
+                updateDiffButtons();
+            }
+        }
+        function openSettings() { switchPage('settings-page'); }
+        function backToMenu() { switchPage('song-select-page'); }
+
+        function setSkin(val, el) {
+            SETTINGS.skin = val;
+            [...el.parentElement.children].forEach(c=>c.classList.remove('active')); el.classList.add('active');
+            document.getElementById('preview-box').className = `preview-container skin-${val}`;
+            document.getElementById('game-layer').className = `skin-${val}`;
+        }
+        function setSpeed(v) { SETTINGS.speed=v; document.getElementById('val-speed').innerText=v; }
+        function setOffset(v) { SETTINGS.offset=v; document.getElementById('val-offset').innerText=v+'ms'; }
+        async function startGame() {
+            try {
+                // V92: 再次嘗試初始化與播放
+                initAudio();
+                audio.src = STATE.song.src;
+                
+                try {
+                    await audio.play();
+                } catch(err) {
+                    console.log("Play failed, likely restricted. Will use virtual clock.");
+                }
+
+                switchPage(null); document.getElementById('game-layer').style.display='block'; document.getElementById('pause-btn').style.display='flex';
+                
+                STATE.score=0; STATE.combo=0; STATE.maxCombo=0; STATE.stats={perf:0,good:0,norm:0,miss:0};
+                STATE.isPlaying=true; STATE.isPaused=false;
+                STATE.currentRawScore = 0;
+                STATE.startTime = performance.now(); // 虛擬時鐘起點
+                
+                let diffIndex = STATE.diff === 'easy' ? 1 : STATE.diff === 'normal' ? 2 : 3;
+                randomSeed = STATE.song.id * 100 + diffIndex;
+
+                document.getElementById('score-disp').innerText="0000000"; 
+                document.getElementById('combo-num').innerText = "0";
+                document.getElementById('combo-container').style.opacity = 0;
+                document.getElementById('note-layer').innerHTML=''; document.getElementById('fx-layer').innerHTML='';
+                
+                chart = generateChart(STATE.song, STATE.diff); 
+                STATE.maxScore = chart.length * 100;
+
+                activeNotes = []; loop();
+            } catch(e) { console.error(e); }
+        }
+
+        let randomSeed = 1;
+        function seededRandom() {
+            var x = Math.sin(randomSeed++) * 10000;
+            return x - Math.floor(x);
+        }
+
+        function generateChart(song, diff) {
+            let notes = [], t = 2.0;
+            const beatTime = 60 / song.bpm;
+            const interval = diff === 'easy' ? 1 : 0.5;
+            let gridCooldown = Array(3).fill(0).map(() => Array(4).fill(0));
+            gridCooldown[0][0] = 999999; 
+            const COOLDOWN_TIME = 0.8; 
+
+            while(t < audio.duration + 5) {
+                let chance = diff === 'hard' ? 0.75 : 0.4;
+                if(seededRandom() < chance) {
+                    let type = seededRandom()>0.7 ? 'SWIPE' : 'TAP';
+                    let candidates = [];
+                    for(let r=0; r<3; r++) {
+                        for(let c=0; c<4; c++) {
+                            if (r===0 && c===0) continue;
+                            if (type === 'SWIPE' && c === 3) continue;
+                            candidates.push({r, c});
+                        }
+                    }
+                    candidates.sort(() => seededRandom() - 0.5);
+
+                    for(let pos of candidates) {
+                        let r = pos.r; let c = pos.c;
+                        if (t > gridCooldown[r][c]) {
+                            if (type === 'SWIPE' && t <= gridCooldown[r][c+1]) continue;
+                            if (type === 'TAP') { gridCooldown[r][c] = t + COOLDOWN_TIME; } 
+                            else { gridCooldown[r][c] = t + COOLDOWN_TIME; gridCooldown[r][c+1] = t + COOLDOWN_TIME; }
+                            let x = type === 'TAP' ? COLS[c] : (COLS[c] + COLS[c+1]) / 2;
+                            let y = ROWS[r];
+                            notes.push({ time: t + (SETTINGS.offset/1000), type, x, y });
+                            break; 
+                        }
+                    }
+                }
+                t += beatTime * interval;
+            }
+            return notes;
+        }
+
+        function loop() {
+            if(!STATE.isPlaying || STATE.isPaused) return;
+            
+            // V92: 雙軌時間判定
+            let curTime = 0;
+            if (!audio.paused && audio.duration > 0 && audio.currentTime > 0) {
+                curTime = audio.currentTime; // 音樂正常播放，以音樂為準
+            } else {
+                curTime = (performance.now() - STATE.startTime) / 1000; // 音樂掛掉，以虛擬時鐘為準
+            }
+            
+            // 結束判定
+            const duration = (audio.duration && isFinite(audio.duration)) ? audio.duration : 180; 
+            if((chart.length === 0 && activeNotes.length === 0 && curTime > duration)) { endGame(); return; }
+            
+            chart.forEach(n => { if(!n.spawned && curTime >= n.time - 1.5/SETTINGS.speed) { spawnNote(n); n.spawned = true; } });
+            activeNotes.forEach(n => {
+                const flyTime = 1.5 / SETTINGS.speed, p = (curTime - (n.data.time - flyTime)) / flyTime; 
+                if(p>=0 && p<=1.1) { n.data.type==='TAP' ? n.bar.style.top = (p*100)+'%' : n.bar.style.left = (p*100)+'%'; }
+                if(p > 1.05 && !n.hit) handleMiss(n);
+            });
+            activeNotes = activeNotes.filter(n => !n.dead); animationId = requestAnimationFrame(loop);
+        }
+
+        function spawnNote(data) {
+            const el = document.createElement('div'); el.className = data.type==='TAP'?'note note-tap':'note note-swipe'; el.style.left = data.x+'%'; el.style.top = data.y+'%';
+            el.innerHTML = data.type==='TAP' ? `<div class="note-inner"><div class="tap-box"><span class="tap-text">TOUCH</span></div><div class="scan-line"></div></div>` : `<div class="note-inner"><div class="swipe-track"><div class="swipe-thumb"><span class="swipe-text">MOVE</span></div></div><div class="scan-line"></div></div>`;
+            document.getElementById('note-layer').appendChild(el); activeNotes.push({ data, el, bar: el.querySelector('.scan-line'), thumb: el.querySelector('.swipe-thumb'), hit:false });
+        }
+
+        const touchZone = document.getElementById('game-layer');
+        
+        function triggerScreenFlash() {
+            const el = document.getElementById('screen-flash');
+            el.classList.add('active');
+            setTimeout(() => el.classList.remove('active'), 50); 
+        }
+
+        touchZone.addEventListener('touchstart', e => {
+            e.preventDefault(); 
+            [...e.changedTouches].forEach(t => {
+                const x=t.clientX, y=t.clientY, pb = document.getElementById('pause-btn').getBoundingClientRect();
+                if(x>=pb.left && x<=pb.right && y>=pb.top && y<=pb.bottom) return;
+                triggerScreenFlash(); 
+                activeNotes.filter(n => !n.hit && n.data.type==='TAP').forEach(n => { const r = n.el.getBoundingClientRect(); if(x>=r.left-20 && x<=r.right+20 && y>=r.top-20 && y<=r.bottom+20) evaluateHit(n); });
+                activeNotes.filter(n => !n.hit && n.data.type==='SWIPE').forEach(n => { const r = n.thumb.getBoundingClientRect(); if(x>=r.left-20 && x<=r.right+20 && y>=r.top-20 && y<=r.bottom+20) { n.isDragging = true; n.startX = x; } });
+            });
+        }, {passive:false});
+        
+        touchZone.addEventListener('touchmove', e => { e.preventDefault(); [...e.changedTouches].forEach(t => { 
+            activeNotes.filter(n => n.isDragging && !n.hit).forEach(n => { 
+                let dx = t.clientX - n.startX; 
+                if(dx>0 && dx<110) n.thumb.style.transform = `translateX(${dx}px)`; 
+                if(dx>40) { evaluateHit(n); n.isDragging=false; } 
+            }); 
+        }); }, {passive:false});
+
+        function evaluateHit(n) {
+            let curTime = 0;
+            if (!audio.paused && audio.duration > 0) curTime = audio.currentTime;
+            else curTime = (performance.now() - STATE.startTime) / 1000;
+
+            const p = (curTime - (n.data.time - 1.5 / SETTINGS.speed)) / (1.5 / SETTINGS.speed);
+            let g = 'MISS'; if(p<0.25) g='GOOD'; else if(p<0.45) g='NORMAL'; else if(p<0.65) g='PERFECT'; else if(p<0.85) g='NORMAL'; else if(p<1.1) g='GOOD';
+            if(g!=='MISS') triggerHit(n, g);
+        }
+        
+        function triggerHit(n, grade) {
+            n.hit = true; n.dead = true; n.el.style.opacity = 0; playHitSound();
+            
+            let rawPoints = 0;
+            if(grade==='PERFECT') { rawPoints = 100; STATE.stats.perf++; } 
+            else if(grade==='NORMAL') { rawPoints = 80; STATE.stats.norm++; } 
+            else { rawPoints = 50; STATE.stats.good++; }
+            
+            STATE.currentRawScore += rawPoints;
+            STATE.score = Math.floor((STATE.currentRawScore / STATE.maxScore) * 1000000);
+            STATE.combo++; 
+            if(STATE.combo > STATE.maxCombo) STATE.maxCombo = STATE.combo;
+            
+            document.getElementById('combo-num').innerText = STATE.combo;
+            document.getElementById('combo-container').style.opacity = 0.12;
+            const num = document.getElementById('combo-num');
+            num.classList.remove('pulse'); void num.offsetWidth; num.classList.add('pulse');
+            document.getElementById('score-disp').innerText = STATE.score.toString().padStart(7,'0');
+            
+            const r = n.el.getBoundingClientRect(); 
+            // Skin-based FX
+            if(SETTINGS.skin === 'glass') {
+                spawnGlassShards(r.left+r.width/2, r.top+r.height/2);
+            } else {
+                spawnParticles(r.left+r.width/2, r.top+r.height/2, grade);
+            }
+            spawnFx(r.left+r.width/2, r.top+r.height/2, grade);
+            
+            setTimeout(()=>n.el.remove(), 200);
+        }
+        
+        function handleMiss(n) {
+            n.dead = true; n.el.style.opacity = 0.5; STATE.combo = 0; STATE.stats.miss++; 
+            document.getElementById('combo-container').style.opacity = 0;
+            const r = n.el.getBoundingClientRect(); spawnFx(r.left+r.width/2, r.top+r.height/2, "MISS"); setTimeout(()=>n.el.remove(), 200);
+        }
+
+        function spawnFx(x, y, txt) {
+            const el = document.createElement('div'); el.className = 'judge-pop'; el.innerText = txt; el.style.left = x+'px'; el.style.top = y+'px';
+            let c = '#fff'; if(txt==='PERFECT') c='#fc0'; else if(txt==='GOOD') c='#0ff'; else if(txt==='MISS') c='#f44'; else if(txt==='NORMAL') c='#fff';
+            el.style.color = c; document.getElementById('fx-layer').appendChild(el); setTimeout(()=>el.remove(), 500);
+        }
+
+        function spawnGlassShards(x, y) {
+            const count = 15 + Math.floor(Math.random() * 5); 
+            for(let i=0; i<count; i++) {
+                const shard = document.createElement('div');
+                shard.className = 'glass-shard';
+                shard.style.left = x + 'px';
+                shard.style.top = y + 'px';
+                const size = 15 + Math.random() * 25; 
+                shard.style.width = size + 'px';
+                shard.style.height = size + 'px';
+                const p1 = Math.floor(Math.random()*100);
+                const p2 = Math.floor(Math.random()*100);
+                const p3 = Math.floor(Math.random()*100);
+                shard.style.clipPath = `polygon(${p1}% 0%, ${p2}% 100%, ${p3}% ${Math.random()*100}%)`;
+                document.getElementById('fx-layer').appendChild(shard);
+                const angle = Math.random() * Math.PI * 2;
+                const dist = 80 + Math.random() * 120;
+                shard.style.setProperty('--tx', Math.cos(angle)*dist + 'px');
+                shard.style.setProperty('--ty', Math.sin(angle)*dist + 'px');
+                shard.style.setProperty('--rot', (Math.random()*720 - 360) + 'deg'); 
+                setTimeout(() => shard.remove(), 350); 
+            }
+        }
+
+        function spawnParticles(x, y, grade) {
+            if(grade === 'MISS') return;
+            const ripple = document.createElement('div'); ripple.className = 'hit-ripple';
+            ripple.style.left = x+'px'; ripple.style.top = y+'px';
+            ripple.style.borderColor = grade==='PERFECT'?'#fc0':'#fff';
+            document.getElementById('fx-layer').appendChild(ripple);
+            setTimeout(()=>ripple.remove(), 400);
+            for(let i=0; i<8; i++) {
+                const p = document.createElement('div'); p.className = 'hit-particle';
+                p.style.left = x+'px'; p.style.top = y+'px';
+                p.style.background = grade==='PERFECT'?'#fc0':'#fff';
+                const angle = Math.random() * Math.PI * 2; const dist = 40 + Math.random() * 40;
+                p.style.setProperty('--tx', Math.cos(angle)*dist + 'px');
+                p.style.setProperty('--ty', Math.sin(angle)*dist + 'px');
+                document.getElementById('fx-layer').appendChild(p);
+                setTimeout(()=>p.remove(), 400);
+            }
+        }
+
+        function pauseGame() { STATE.isPaused=true; audio.pause(); document.getElementById('pause-menu').style.display='flex'; }
+        function resumeGame() { STATE.isPaused=false; audio.play(); document.getElementById('pause-menu').style.display='none'; loop(); }
+        function quitGame() { STATE.isPlaying=false; audio.pause(); document.getElementById('pause-menu').style.display='none'; document.getElementById('pause-btn').style.display='none'; document.getElementById('game-layer').style.display='none'; switchPage('song-select-page'); }
+
+        function endGame() {
+            STATE.isPlaying = false; document.getElementById('game-layer').style.display = 'none'; document.getElementById('result-screen').style.display = 'flex'; document.getElementById('pause-btn').style.display = 'none';
+            saveHighScore(STATE.song.id, STATE.diff, STATE.score);
+            
+            const bgImg = document.getElementById('res-bg-img');
+            const img = new Image();
+            img.onload = () => { bgImg.style.backgroundImage = `url(${STATE.song.bg})`; };
+            img.onerror = () => { bgImg.style.backgroundImage = 'none'; }; // Fallback
+            img.src = STATE.song.bg;
+            
+            document.getElementById('res-title').innerText = STATE.song.title; 
+            document.getElementById('res-score').innerText = STATE.score.toString().padStart(7, '0');
+            document.getElementById('res-perf').innerText = STATE.stats.perf;
+            document.getElementById('res-good').innerText = STATE.stats.good;
+            document.getElementById('res-miss').innerText = STATE.stats.miss;
+            document.getElementById('res-maxcombo').innerText = STATE.maxCombo;
+            let g = STATE.stats.miss===0?'S':(STATE.stats.miss<10?'A':(STATE.stats.miss<30?'B':'F'));
+            if(STATE.score === 1000000) g = 'PHI'; 
+            document.getElementById('res-grade').innerText = g;
+            for(let i=0; i<50; i++) { const p = document.createElement('div'); p.className = 'confetti'; p.style.left = Math.random()*100+'%'; p.style.top = -10+'%'; p.style.backgroundColor = `hsl(${Math.random()*360}, 100%, 50%)`; p.style.setProperty('--tx', (Math.random()-0.5)*200 + 'px'); p.style.setProperty('--ty', (Math.random()*500 + 500) + 'px'); p.style.animationDelay = Math.random()*0.5 + 's'; document.body.appendChild(p); setTimeout(()=>p.remove(), 2500); }
+        }
+
+        function backToMenu() {
+            document.getElementById('result-screen').style.display = 'none';
+            switchPage('song-select-page');
+        }
+    </script>
+</body>
+</html>
+
